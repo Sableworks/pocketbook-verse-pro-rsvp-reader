@@ -202,7 +202,6 @@ static void render_footer(void);
 static void restart_timer(void);
 static void set_playing(int enable, int from_menu);
 static void advance_and_render_one_word(void);
-static void open_menu(void);
 static void close_menu(void);
 static void menu_redraw(void);
 static void stop_playback_timer(void);
@@ -2643,11 +2642,6 @@ static void menu_redraw(void) {
   render_control_bar();
 }
 
-static void open_menu(void) {
-  /* Jak tap u góry w PB — pokaż chrome */
-  show_reader_chrome();
-}
-
 static void close_menu(void) {
   g.reader_menu = READER_MENU_NONE;
   g.chrome_visible = 1;
@@ -2728,7 +2722,6 @@ static void show_wpm_badge(void) {
 
 // Playback & timer
 static void timer_proc(void);
-static int g_play_ticks;
 
 static int wpm_to_ms(void) {
   int wpm = g.wpm > 0 ? g.wpm : WPM_DEFAULT;
@@ -2771,7 +2764,6 @@ static void set_playing(int enable, int from_menu) {
     clear_wpm_badge();
     g.playing = 1;
     g.chrome_visible = 0;
-    g_play_ticks = 0;
     g.words_since_full = 0;
     ClearScreen();
     FullUpdate();
@@ -2804,7 +2796,6 @@ static void advance_and_render_one_word(void) {
   int idx = g.next_word_idx;
   render_word_at_idx(idx);
   g.next_word_idx++;
-  g_play_ticks++;
   g.words_since_full++;
   /* No periodic Full/SoftUpdate during play — that froze RSVP on B300. */
 
@@ -2978,7 +2969,9 @@ static void save_ini_keys(const char *path_key, int word_idx, int also_wpm, int 
   }
 
   iv_fclose(out);
-  iv_rename(tmp_path, path);
+  if (iv_rename(tmp_path, path) != 0) {
+    iv_unlink(tmp_path);
+  }
 }
 
 static void save_progress(void) {
@@ -3498,6 +3491,7 @@ static void splash_finish(void) {
 
 static void splash_advance(void) {
   if (!g.splash_active) return;
+  ClearTimer(splash_timer);
   if (g.splash_phase == 0) {
     g.splash_phase = 1;
     draw_splash();
@@ -3535,7 +3529,7 @@ static void start_from_selected_file_if_ready(void) {
     show_browser_list();
     return;
   }
-  strcpy(g.epub_path, g.selected_epub_path);
+  safe_strncpy(g.epub_path, strlen(g.selected_epub_path) + 1, g.selected_epub_path);
 
   ClearScreen();
   if (g.font_ui) SetFont(g.font_ui, BLACK);
@@ -3705,7 +3699,7 @@ static int main_handler(int type, int par1, int par2) {
     return 0;
   }
 
-  /* Splash: tap or a key skips to the file list. Home still leaves the app. */
+  /* Splash: tap/key advances brand → logo → browser. Home exits from splash. */
   if (g.splash_active) {
     if (type == EVT_KEYPRESS && par1 == KEY_HOME) {
       ClearTimer(splash_timer);
@@ -3714,7 +3708,7 @@ static int main_handler(int type, int par1, int par2) {
       return 0;
     }
     if (type == EVT_POINTERUP || type == EVT_KEYPRESS) {
-      splash_finish();
+      splash_advance();
       return 0;
     }
     if (type == EVT_POINTERDOWN || type == EVT_KEYRELEASE) {

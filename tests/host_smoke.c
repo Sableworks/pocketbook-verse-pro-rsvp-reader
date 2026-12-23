@@ -53,15 +53,34 @@ static int test_strip(void) {
   return ok ? 0 : 1;
 }
 
+/* Mirror WPM_MIN / WPM_MAX / clamp_wpm() in main.c */
+#define WPM_MIN 30
+#define WPM_MAX 200
+
+static void smoke_clamp_wpm(int *wpm) {
+  if (*wpm < WPM_MIN) *wpm = WPM_MIN;
+  if (*wpm > WPM_MAX) *wpm = WPM_MAX;
+}
+
+static int clamp_saved_word_idx(int idx, int word_count) {
+  if (word_count <= 0) return 0;
+  if (idx < 0) idx = 0;
+  if (idx >= word_count) idx = word_count - 1;
+  return idx;
+}
+
 static int test_ini(void) {
   const char *path = "tests/_smoke_saves.ini";
   FILE *f = fopen(path, "w");
   if (!f) return 1;
   fprintf(f, "wpm=250\n");
+  fprintf(f, "dictionary=Angielsko-Polski (Wiktionary+)\n");
   fprintf(f, "/mnt/ext1/Books/x.epub=42\n");
   fclose(f);
 
   int wpm = 0, idx = -1;
+  char dict[128];
+  dict[0] = '\0';
   f = fopen(path, "r");
   if (!f) return 1;
   char line[512];
@@ -72,12 +91,39 @@ static int test_ini(void) {
     char *val = eq + 1;
     size_t L = strlen(val);
     while (L > 0 && (val[L - 1] == '\n' || val[L - 1] == '\r')) val[--L] = '\0';
-    if (strcmp(line, "wpm") == 0) wpm = atoi(val);
+    if (strcmp(line, "wpm") == 0) {
+      wpm = atoi(val);
+      if (wpm > 0) smoke_clamp_wpm(&wpm);
+    }
+    if (strcmp(line, "dictionary") == 0)
+      snprintf(dict, sizeof(dict), "%s", val);
     if (strcmp(line, "/mnt/ext1/Books/x.epub") == 0) idx = atoi(val);
   }
   fclose(f);
   remove(path);
-  return (wpm == 250 && idx == 42) ? 0 : 1;
+  return (wpm == WPM_MAX && idx == 42 &&
+          strstr(dict, "Angielsko-Polski") != NULL)
+             ? 0
+             : 1;
+}
+
+static int test_clamp_wpm(void) {
+  int w = 15;
+  smoke_clamp_wpm(&w);
+  if (w != WPM_MIN) return 1;
+  w = 250;
+  smoke_clamp_wpm(&w);
+  if (w != WPM_MAX) return 1;
+  w = 150;
+  smoke_clamp_wpm(&w);
+  return (w == 150) ? 0 : 1;
+}
+
+static int test_progress_clamp(void) {
+  if (clamp_saved_word_idx(-5, 100) != 0) return 1;
+  if (clamp_saved_word_idx(99, 100) != 99) return 1;
+  if (clamp_saved_word_idx(100, 100) != 99) return 1;
+  return 0;
 }
 
 static void resolve_href(const char *base, const char *href, char *out, size_t outsz) {
@@ -135,6 +181,14 @@ int main(void) {
   }
   if (test_resolve()) {
     fprintf(stderr, "FAIL resolve\n");
+    fail++;
+  }
+  if (test_clamp_wpm()) {
+    fprintf(stderr, "FAIL clamp_wpm\n");
+    fail++;
+  }
+  if (test_progress_clamp()) {
+    fprintf(stderr, "FAIL progress_clamp\n");
     fail++;
   }
   if (fail) {

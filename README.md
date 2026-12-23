@@ -18,7 +18,17 @@ The on-device UI is in **English**.
 4. **Disconnect USB** (important — with PC Link active, apps often cannot see files).
 5. Launch **RSVP Reader** (`rsvp.app`) from the applications menu.
 
-Reading progress and WPM are saved in `/mnt/ext1/.rsvp_saves.ini`.
+Settings and progress are saved in `/mnt/ext1/.rsvp_saves.ini`:
+
+| Key | Meaning |
+| --- | --- |
+| `wpm=` | Last reading speed (clamped to **30–200**) |
+| `dictionary=` | Last chosen PocketBook `.dic` name |
+| `<full path to .epub>=` | Word index to resume that book |
+
+## Startup
+
+On launch you see the same two-step **Sableworks splash** as other Sableworks apps: brand mark, then **RSVP Reader** logo. Tap or press a key to advance; when both steps finish, the EPUB browser opens.
 
 ## Reading speed (WPM)
 
@@ -49,6 +59,15 @@ Swipe or the pause panel adjusts speed in steps of **±10**. Prefer staying near
 
 After opening a book, playback does **not** start automatically. The pause screen shows the current word, a dictionary card, WPM / Play / chapter controls, and **Book %** / **Chapter %** progress.
 
+## Troubleshooting
+
+| Message | What to try |
+| --- | --- |
+| Could not read this EPUB | Another export (standard EPUB 2/3), or copy via USB with PC Link **off** after install |
+| Out of memory while loading | Shorter book or free device storage/RAM; very large books may be rejected to avoid truncated text |
+| No text in this EPUB | Fixed-layout or image-only books are not supported |
+| Could not open that dictionary | Pick another `.dic` in the dictionary list (system dictionaries only) |
+
 ## Build from source (optional)
 
 Only needed if you want to modify or rebuild the app. End users should use the [prebuilt release](https://github.com/Sableworks/pocketbook-verse-pro-rsvp-reader/releases/latest).
@@ -71,8 +90,10 @@ Output: `build/rsvp.app` (binary filename; the app displays as **RSVP Reader** i
 Simple smoke test for helper algorithms (no InkView SDK):
 
 ```bash
-cc -O2 -Wall -o tests/host_smoke tests/host_smoke.c && ./tests/host_smoke
+./scripts/run-host-smoke.sh
 ```
+
+Optional: copy `scripts/github-actions-ci.yml` to `.github/workflows/ci.yml` to run the same checks on GitHub Actions.
 
 Full EPUB parsing (spine / OPF) requires libzip + libxml2 and is verified on device / in the Docker image.
 

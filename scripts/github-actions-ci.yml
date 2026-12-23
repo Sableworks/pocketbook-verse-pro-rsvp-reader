@@ -1,0 +1,17 @@
+# Copy to .github/workflows/ci.yml on GitHub (requires git workflow scope to push).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  host-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host smoke tests
+        run: |
+          cc -O2 -Wall -Wextra -o tests/host_smoke tests/host_smoke.c
+          ./tests/host_smoke
