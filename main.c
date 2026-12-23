@@ -1,4 +1,6 @@
 #include "inkview.h"
+#include "sable_mark.h"
+#include "game_logo.h"
 
 /* Starsze inkview.h nie definiują KEY_HOME — na nowszych firmware to 0x1a */
 #ifndef KEY_HOME
@@ -25,9 +27,9 @@
 
 /* User-visible app name (binary stays rsvp.app) */
 #define APP_DISPLAY_NAME "RSVP Reader"
-#define APP_CREDIT "made by Mateusz Blumensztajn (Sableworks)"
 #define SPLASH_TIMER_NAME "rsvp_splash"
-#define SPLASH_MS 1500
+#define SPLASH_BRAND_MS 800
+#define SPLASH_GAME_MS 900
 
 // UI / rendering
 #define WORD_FONT_SIZE 48
@@ -122,6 +124,7 @@ static struct {
   ifont *font_ui;
   ifont *font_browse;
   ifont *font_browse_title;
+  ifont *font_credit;
   int word_text_h;
   int ui_text_h;
   int browse_text_h;
@@ -167,8 +170,9 @@ static struct {
   int wpm_badge_on;
   int last_parse_err;
 
-  /* Splash na starcie (1 s) — ignoruj wejście aż skończy */
+  /* Splash: Sableworks, then the program logo. Tap or a key skips ahead. */
   int splash_active;
+  int splash_phase;
 
   /* Dictionary: one OpenDictionary session; LookupWord result copied locally */
   char dict_name[DICT_NAME_MAX];
@@ -239,7 +243,9 @@ static int pause_panel_h(void);
 static void OpenFileDialog(void);
 static void draw_splash(void);
 static void splash_finish(void);
+static void splash_advance(void);
 static void splash_timer(void);
+static void init_splash_logos(void);
 static void render_pause_options(void);
 static void show_wpm_badge(void);
 static void clear_wpm_badge(void);
@@ -3435,27 +3441,50 @@ static void OpenFileDialog(void) {
   show_browser_list();
 }
 
+static struct {
+  unsigned short width, height, depth, scanline;
+  unsigned char data[SABLE_MARK_HEIGHT * SABLE_MARK_SCANLINE];
+} sable_mark;
+
+static struct {
+  unsigned short width, height, depth, scanline;
+  unsigned char data[GAME_LOGO_HEIGHT * GAME_LOGO_SCANLINE];
+} game_logo;
+
+static void init_splash_logos(void) {
+  sable_mark.width = SABLE_MARK_W;
+  sable_mark.height = SABLE_MARK_HEIGHT;
+  sable_mark.depth = SABLE_MARK_DEPTH;
+  sable_mark.scanline = SABLE_MARK_SCANLINE;
+  memcpy(sable_mark.data, sable_mark_data, sizeof(sable_mark_data));
+  game_logo.width = GAME_LOGO_W;
+  game_logo.height = GAME_LOGO_HEIGHT;
+  game_logo.depth = GAME_LOGO_DEPTH;
+  game_logo.scanline = GAME_LOGO_SCANLINE;
+  memcpy(game_logo.data, game_logo_data, sizeof(game_logo_data));
+}
+
+static void draw_centered_logo(const ibitmap *logo) {
+  int x = (g.sw - logo->width) / 2;
+  int y = (g.sh - logo->height) / 2;
+  DrawBitmap(x, y, logo);
+}
+
 static void draw_splash(void) {
   ClearScreen();
   SetPanelType(0);
-
-  if (g.font_word) {
-    SetFont(g.font_word, BLACK);
-  } else if (g.font_browse) {
-    SetFont(g.font_browse, BLACK);
-  } else if (g.font_ui) {
-    SetFont(g.font_ui, BLACK);
+  FillArea(0, 0, g.sw, g.sh, WHITE);
+  if (g.splash_phase == 0) {
+    draw_centered_logo((const ibitmap *)&sable_mark);
+    if (g.font_credit) {
+      int credit_w;
+      SetFont(g.font_credit, DGRAY);
+      credit_w = StringWidth("made by Mateusz Blumensztajn");
+      DrawString((g.sw - credit_w) / 2, g.sh - 56, "made by Mateusz Blumensztajn");
+    }
+  } else {
+    draw_centered_logo((const ibitmap *)&game_logo);
   }
-
-  int mid = g.sh / 2;
-  DrawTextRect(20, mid - 90, g.sw - 40, 70, APP_DISPLAY_NAME,
-               ALIGN_CENTER | VALIGN_MIDDLE);
-
-  if (g.font_ui) SetFont(g.font_ui, BLACK);
-  else if (g.font_browse) SetFont(g.font_browse, BLACK);
-  DrawTextRect(24, mid + 10, g.sw - 48, 80, APP_CREDIT,
-               ALIGN_CENTER | VALIGN_TOP);
-
   FullUpdate();
 }
 
@@ -3467,16 +3496,26 @@ static void splash_finish(void) {
   OpenFileDialog();
 }
 
-static void splash_timer(void) {
+static void splash_advance(void) {
+  if (!g.splash_active) return;
+  if (g.splash_phase == 0) {
+    g.splash_phase = 1;
+    draw_splash();
+    SetHardTimer(SPLASH_TIMER_NAME, splash_timer, SPLASH_GAME_MS);
+    return;
+  }
   splash_finish();
+}
+
+static void splash_timer(void) {
+  splash_advance();
 }
 
 static void start_splash(void) {
   g.splash_active = 1;
+  g.splash_phase = 0;
   draw_splash();
-  /* SetWeakTimer jak w reszcie apki; HardTimer (inna nazwa) jako zapas */
-  SetWeakTimer(SPLASH_TIMER_NAME, splash_timer, SPLASH_MS);
-  SetHardTimer(SPLASH_TIMER_NAME "_h", splash_timer, SPLASH_MS);
+  SetHardTimer(SPLASH_TIMER_NAME, splash_timer, SPLASH_BRAND_MS);
 }
 
 static void start_from_selected_file_if_ready(void) {
@@ -3558,6 +3597,7 @@ static int main_handler(int type, int par1, int par2) {
     load_wpm();
     g.font_word = OpenFont(DEFAULTFONT, WORD_FONT_SIZE, 1);
     g.font_ui = OpenFont(DEFAULTFONT, UI_FONT_SIZE, 1);
+    g.font_credit = OpenFont(DEFAULTFONT, 18, 1);
     g.font_browse = OpenFont(DEFAULTFONT, BROWSE_FONT_SIZE, 1);
     g.font_browse_title = OpenFont(DEFAULTFONTB, BROWSE_TITLE_SIZE, 1);
     if (!g.font_browse_title) {
@@ -3565,6 +3605,7 @@ static int main_handler(int type, int par1, int par2) {
     }
 
     SetPanelType(1);
+    init_splash_logos();
 
     if (!g.font_word || !g.font_ui) {
       Message(ICON_ERROR, APP_DISPLAY_NAME, "Could not open fonts", 5000);
@@ -3655,6 +3696,7 @@ static int main_handler(int type, int par1, int par2) {
     free_browse_entries();
     if (g.font_word) CloseFont(g.font_word);
     if (g.font_ui) CloseFont(g.font_ui);
+    if (g.font_credit) CloseFont(g.font_credit);
     if (g.font_browse && g.font_browse != g.font_ui) CloseFont(g.font_browse);
     if (g.font_browse_title && g.font_browse_title != g.font_browse &&
         g.font_browse_title != g.font_ui) {
@@ -3663,7 +3705,7 @@ static int main_handler(int type, int par1, int par2) {
     return 0;
   }
 
-  /* Splash: czekaj 1 s — ignoruj tap/klawisze (Home nadal wychodzi) */
+  /* Splash: tap or a key skips to the file list. Home still leaves the app. */
   if (g.splash_active) {
     if (type == EVT_KEYPRESS && par1 == KEY_HOME) {
       ClearTimer(splash_timer);
@@ -3671,8 +3713,11 @@ static int main_handler(int type, int par1, int par2) {
       CloseApp();
       return 0;
     }
-    if (type == EVT_POINTERDOWN || type == EVT_POINTERUP ||
-        type == EVT_KEYPRESS || type == EVT_KEYRELEASE) {
+    if (type == EVT_POINTERUP || type == EVT_KEYPRESS) {
+      splash_finish();
+      return 0;
+    }
+    if (type == EVT_POINTERDOWN || type == EVT_KEYRELEASE) {
       return 0;
     }
   }
